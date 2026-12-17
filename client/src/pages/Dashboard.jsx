@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchStats } from '../api/incidents';
+import { fetchIncidents, fetchStats } from '../api/incidents';
 import { getErrorMessage } from '../api/client';
 import Badge from '../components/Badge';
-import { formatHours } from '../utils/format';
+import { formatDate, formatHours } from '../utils/format';
 
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low'];
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null);
+  const [recent, setRecent] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -35,55 +36,86 @@ export default function Dashboard() {
     };
   }, [attempt]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setRecent(null);
+    fetchIncidents({ sort: 'newest', page: 1, limit: 5 })
+      .then((data) => {
+        if (cancelled) return;
+        setRecent(data.data || []);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setRecent([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt]);
+
   return (
-    <section>
+    <section className="page">
       <header className="page-header">
         <div>
           <h1>Dashboard</h1>
-          <p>A snapshot of the incidents your team is handling.</p>
+          <p className="page-subtitle">A snapshot of the incidents your team is handling.</p>
         </div>
-        <Link className="btn" to="/incidents/new">Report incident</Link>
+        <div className="page-header-actions">
+          <Link className="btn" to="/incidents/new">Report incident</Link>
+        </div>
       </header>
 
-      {loading ? <p className="status-line">Loading dashboard…</p> : null}
+      {loading ? (
+        <>
+          <div className="skeleton-stats">
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div key={index} className="skeleton skeleton-stat" />
+            ))}
+          </div>
+          <div className="skeleton skeleton-block" />
+        </>
+      ) : null}
+
       {error ? (
         <div className="banner banner-error" role="alert">
           <p>{error}</p>
-          <button type="button" className="btn btn-ghost" onClick={() => setAttempt((current) => current + 1)}>Try again</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setAttempt((current) => current + 1)}>
+            Try again
+          </button>
         </div>
       ) : null}
 
       {stats ? (
         <>
-          <div className="cards">
-            <article className="card">
-              <p className="card-label">Total</p>
-              <p className="card-value">{stats.total}</p>
+          <div className="stats">
+            <article className={stats.openCritical > 0 ? 'stat stat-alert' : 'stat'}>
+              <p className="stat-label">Open critical</p>
+              <p className="stat-value">{stats.openCritical}</p>
             </article>
-            <article className="card">
-              <p className="card-label">Open</p>
-              <p className="card-value">{stats.byStatus.open}</p>
+            <article className="stat">
+              <p className="stat-label">Total</p>
+              <p className="stat-value">{stats.total}</p>
             </article>
-            <article className="card">
-              <p className="card-label">Investigating</p>
-              <p className="card-value">{stats.byStatus.investigating}</p>
+            <article className="stat">
+              <p className="stat-label">Open</p>
+              <p className="stat-value">{stats.byStatus.open}</p>
             </article>
-            <article className="card">
-              <p className="card-label">Resolved</p>
-              <p className="card-value">{stats.byStatus.resolved}</p>
+            <article className="stat">
+              <p className="stat-label">Investigating</p>
+              <p className="stat-value">{stats.byStatus.investigating}</p>
             </article>
-            <article className={stats.openCritical > 0 ? 'card card-alert' : 'card'}>
-              <p className="card-label">Open critical</p>
-              <p className="card-value">{stats.openCritical}</p>
+            <article className="stat">
+              <p className="stat-label">Resolved</p>
+              <p className="stat-value">{stats.byStatus.resolved}</p>
             </article>
-            <article className="card">
-              <p className="card-label">Mean time to resolve</p>
-              <p className="card-value">{formatHours(stats.meanTimeToResolveHours)}</p>
+            <article className="stat">
+              <p className="stat-label">Mean time to resolve</p>
+              <p className="stat-value">{formatHours(stats.meanTimeToResolveHours)}</p>
             </article>
           </div>
 
           <section className="panel">
-            <h2>Severity</h2>
+            <h2>Severity breakdown</h2>
             {stats.total === 0 ? (
               <p className="empty">No incidents yet. Report the first one.</p>
             ) : (
@@ -109,6 +141,49 @@ export default function Dashboard() {
               <Link to="/incidents">View all incidents</Link>
             </p>
           </section>
+
+          {recent ? (
+            <section className="panel">
+              <div className="panel-head">
+                <h2>Recent incidents</h2>
+                <Link to="/incidents">View all</Link>
+              </div>
+              {recent.length === 0 ? (
+                <p className="empty">Nothing reported yet.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Title</th>
+                        <th>Severity</th>
+                        <th>Status</th>
+                        <th>Updated</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recent.map((item) => (
+                        <tr key={item._id}>
+                          <td className="cell-id" data-label="ID">
+                            <Link to={`/incidents/${item._id}`}>{item.incidentId}</Link>
+                          </td>
+                          <td className="cell-title" data-label="Title">
+                            <Link to={`/incidents/${item._id}`}>{item.title}</Link>
+                          </td>
+                          <td data-label="Severity"><Badge value={item.severity} /></td>
+                          <td data-label="Status"><Badge value={item.status} /></td>
+                          <td className="cell-muted" data-label="Updated">
+                            {formatDate(item.updatedAt || item.createdAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          ) : null}
         </>
       ) : null}
     </section>

@@ -56,11 +56,11 @@ export default function NewIncident() {
   }
 
   return (
-    <section className="narrow">
+    <section className="page narrow">
       <header className="page-header">
         <div>
           <h1>Report an incident</h1>
-          <p>New incidents start as open. You can move the status from the detail page.</p>
+          <p className="page-subtitle">New incidents start as open. You can move the status from the detail page.</p>
         </div>
       </header>
 
