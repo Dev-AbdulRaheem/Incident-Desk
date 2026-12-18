@@ -1,83 +1,79 @@
 # IncidentDesk: Under the Hood
 
-This document provides a detailed walkthrough of how IncidentDesk works, from the frontend interactions to the database storage.
+How IncidentDesk works, from the React form to the database.
 
-## Request Flow: The Journey of an Incident
+## Request flow: creating an incident
 
-When a user interacts with IncidentDesk, data follows a predictable path:
+1. **React (client):** the user fills in `NewIncident.jsx`. The form is checked locally with `utils/validateIncident.js`.
+2. **Axios (API layer):** if valid, the page calls `createIncident` in `api/incidents.js`, which uses the shared Axios instance in `api/client.js` to send `POST /api/incidents`.
+3. **Express (server):** `server.js` connects to MongoDB and starts the app built in `app.js`. `incidentRoutes.js` matches the path and method, then `middleware/validate.js` checks the body against a Zod schema from `validators/incidentValidators.js`. If it is invalid, the server answers 400 with a list of field errors.
+4. **Controller and database:** `incidentController.js` gets the next ID from `utils/incidentId.js`, then calls `Incident.create(...)`. New incidents always start as `open` and get a first timeline entry, "Incident reported."
+5. **Response:** the server returns 201 with the saved incident. React navigates to the detail page.
 
-1.  **React (Client)**: A user fills out a form (e.g., `NewIncident.jsx`). The component validates the input locally using `validateIncident.js`.
-2.  **Axios (API)**: If valid, the component calls a function in `api/incidents.js`, which uses a pre-configured `client.js` instance to send an HTTP request (e.g., `POST /api/incidents`) to the server.
-3.  **Express (Server)**:
-    -   The request hits `server.js`, which uses `app.js` to route it.
-    -   `incidentRoutes.js` matches the path and method.
-    -   `validate.js` middleware runs the request body against a **Zod schema** in `incidentValidators.js`.
-    -   If valid, `incidentController.js` takes over.
-4.  **Business Logic & MongoDB**:
-    -   The controller talks to `models/Incident.js` (Mongoose).
-    -   For new incidents, it uses `utils/incidentId.js` to increment a counter in the database and generate a human-readable ID (e.g., `INC-10`).
-    -   The record is saved to MongoDB.
-5.  **Response**: The server sends the new incident JSON back to the client. React updates its state and navigates the user to the detail page.
+Each incident has two IDs. `_id` is MongoDB's ObjectId and appears in the URL. `incidentId` (for example `INC-0001`) is the human-readable reference shown on the page.
 
-## Key Design Decisions
+## Key design decisions
 
-### 1. State Machine for Statuses
-Incidents can't just jump to any status. We use a "Next Legal Step" approach defined in `statusTransitions.js`. For example, an incident must be `acknowledged` before it can be `resolved`. This prevents data inconsistency and ensures a formal workflow.
+### 1. Status lifecycle as a small state machine
+`utils/statusTransitions.js` holds the allowed moves:
+`open → investigating`, `investigating → resolved`, `resolved → open` (reopen).
+`canTransition(from, to)` checks a move. The server rejects anything else with a 400 error, and the UI offers only the valid next steps. `resolvedAt` is set when an incident is resolved and cleared when it is reopened.
 
-### 2. The Timeline Pattern
-Instead of just updating the status, we record every change as an "Update" in an array inside the Incident document. This provides an audit trail of who did what and when.
+### 2. Timeline inside the incident document
+Every comment and status change is pushed into the incident's `updates` array with author, message and time. This gives an audit trail without a second collection.
 
-### 3. Zod for Schema Validation
-We use Zod on the server to ensure that the data entering our database is exactly what we expect. This acts as a powerful type-safe guardrail, preventing malformed requests from causing server crashes or data corruption.
+### 3. Zod for request validation
+Zod checks incoming data before it reaches the controller, so bad requests fail early with clear, field-level messages. Mongoose also validates before saving, as a second layer.
 
-### 4. Separate "Counter" Collection
-MongoDB doesn't have auto-incrementing IDs like SQL. We maintain a separate `Counter` collection to safely generate sequential incident numbers even under high concurrency.
+### 4. Counter collection for readable IDs
+MongoDB has no auto-increment. A `counters` collection holds one document whose `seq` is raised with `findOneAndUpdate` and `$inc`, which is atomic, so two simultaneous requests never get the same number. If two requests race to create the counter document the first time, the loser gets a duplicate-key error (code 11000) and the code retries the increment once. The number is zero-padded to four digits (`INC-0001`).
 
----
+## Interview Q&A
 
-## Technical Interview Q&A
+**1. How does the server connect to the database?**
+`server.js` connects through `config/db.js` using the `MONGO_URI` environment variable, and starts listening once the connection works.
 
-**1. How do you handle database connectivity in this app?**
-We use Mongoose in `config/db.js` to connect to MongoDB. It uses a singleton pattern where the connection is established once when the server starts.
+**2. Why Vite instead of Create React App?**
+Vite starts quickly using native ES modules and builds with Rollup. Create React App is no longer maintained.
 
-**2. What is the benefit of using Vite over Create React App?**
-Vite uses ES modules for extremely fast development startups (HMR) and optimized Rollup builds for production, whereas CRA is slower and now deprecated.
+**3. How is error handling centralized?**
+Controllers wrap their logic in try/catch and call `next(err)`. `middleware/errorHandler.js` formats the response, and `middleware/notFound.js` handles unknown routes. Validation errors use the same `{ message, errors }` shape.
 
-**3. How is error handling centralized on the server?**
-We use an `errorHandler.js` middleware at the end of the Express stack. Any error caught in a controller is passed to `next(err)`, where this middleware formats it and sends a consistent JSON response.
+**4. Why a separate `api/client.js`?**
+It creates one Axios instance with the API base URL (from `VITE_API_URL`), so every API call shares the same configuration.
 
-**4. Why use a separate `api/client.js` for Axios?**
-It allows us to set a `baseURL` and interceptors in one place, making it easier to handle global errors or inject headers (like auth tokens) in the future.
+**5. How are illegal status transitions prevented?**
+`canTransition` in `statusTransitions.js` checks the move. The `updateStatus` controller returns 400 with the allowed next statuses if the move is not valid. The UI shows only the valid next steps.
 
-**5. How does the app prevent "Illegal Status Transitions"?**
-The `validateStatusTransition` utility checks the current status against allowed next statuses. This is enforced both on the UI (hiding buttons) and the server (rejecting invalid updates).
+**6. What does the `Counter` model do?**
+It stores the last used number for incident IDs and is incremented atomically with `$inc`, so IDs are unique and sequential.
 
-**6. What is the role of the `Counter` model?**
-It stores a single integer that we increment using `findOneAndUpdate` with `$inc`. This ensures we get a unique, sequential number for every incident without collisions.
+**7. Why does the `incidents` list use server-side filtering and pagination?**
+The server builds a MongoDB filter from the query (status, severity, service, escaped regex search on title and description), counts matches, and returns one page. This keeps responses small as data grows.
 
-**7. How do you handle CORS in a MERN stack?**
-We use the `cors` middleware in `app.js`, configured to only allow requests from our frontend's origin (defined in `.env`).
+**8. Why Zod as well as Mongoose validation?**
+Zod validates and trims the request before any logic runs and gives field-level messages for API users. Mongoose validates the document before saving.
 
-**8. Why use `Zod` instead of just Mongoose validation?**
-Zod validates the *request body* before it even touches our logic. Mongoose validates the *document* before it touches the database. Zod provides better error messages for API consumers.
+**9. How does search work?**
+A case-insensitive regex on `title` and `description`. The user's text is escaped first (`utils/escapeRegex.js`) so special characters cannot break the query.
 
-**9. How are React routes managed?**
-We use `react-router-dom` in `App.jsx` with a central `Layout` component that uses `<Outlet />` to render child pages.
+**10. How is "sort by severity" done?**
+Severity is a string, so alphabetical order would be wrong. The controller uses an aggregation that maps severity to a rank (critical 4, high 3, medium 2, low 1) and sorts by it.
 
-**10. How does the "Search" feature work?**
-The server uses a Case-Insensitive Regex (safely escaped) to search both the `title` and `description` fields in the MongoDB collection.
+**11. How is mean time to resolve calculated?**
+The stats endpoint averages `resolvedAt − createdAt` for resolved incidents with MongoDB's aggregation pipeline, and converts the result to hours.
 
-**11. What is the purpose of `seed.js`?**
-It's a utility script that wipes the database and inserts mock data, allowing developers to start with a populated UI immediately.
+**12. Why are there two IDs on an incident?**
+`_id` is generated by MongoDB and is used in URLs. `incidentId` is a short readable reference (`INC-0001`) for people.
 
-**12. How do you ensure the UI is responsive?**
-We use CSS Grid and Flexbox with media queries in `index.css`. For example, the incident list switches from a grid layout to a single column on mobile.
+**13. What happens if two people create an incident at the same moment?**
+`$inc` is atomic, so each gets a different number. A failed creation can leave a gap in the numbering, which is harmless.
 
-**13. How are dates handled for the timeline?**
-Mongoose automatically adds `createdAt` and `updatedAt` timestamps. On the client, we use `Intl.DateTimeFormat` in `utils/format.js` to display them in a human-readable way.
+**14. What does the seed script do?**
+`npm run seed` fills the database with sample incidents so the UI has data to show right away.
 
-**14. What happens if the MongoDB connection fails?**
-The server will log the error and process will exit (or fail to start), as the app cannot function without its primary data store.
+**15. How would you add authentication?**
+Add a `User` model and a login route that returns a JWT, plus middleware that verifies the token on incident routes. The comment and status-change author could then come from the logged-in user instead of a typed name.
 
-**15. How would you add Authentication to this project?**
-I would add a `User` model, an `/api/auth` route for login, and a middleware to verify JWT tokens on protected incident routes.
+**16. How would you improve this project?**
+Add authentication and roles, assignment notifications, soft delete, and front-end tests.
