@@ -22,3 +22,14 @@
 - Checked the `middleware/` folder: only errorHandler, notFound and validate exist, so no auth middleware.
 - Noticed that Code0 quoted line numbers for files it had not opened in that run, so I treated the line numbers as unreliable and checked the files directly.
 **Outcome:** All four findings were correct. I fixed them in README.md and also corrected two matching errors in docs/EXPLAINED.md (the "acknowledged" status and the ID format).
+
+## Task 3: Plan and build tests for the update endpoint
+**Goal:** Add automated tests for `PUT /api/incidents/:id`, which had none.
+**Prompt:** "Add a Jest/Supertest test in server/tests/incidents.test.js for PUT /api/incidents/:id: a successful update, and a 404 for an unknown id. Follow the style of the existing tests. Show me the plan first." After reviewing the plan I approved it and asked for a third test: an empty title returns 400 and leaves the incident unchanged.
+**What Code0 did:** Read the existing tests, proposed a plan, then added three tests. Its first run had three failures, which it diagnosed and fixed: it had compared `incidentId` with the MongoDB `_id` (two different IDs), the 404 test sent an empty body so Zod returned 400 before the controller ran, and the 400 test used a wrong expected title.
+**What I verified myself:**
+- Read the plan before approving it, and read the final tests instead of trusting the "all passing" summary.
+- Noticed that the first test sent the same PUT request twice, and that `assignee: ''` equals the default so it proved nothing. I rewrote it with a real assignee value and added a GET afterwards to confirm the change is stored in the database.
+- Ran the full suite with `npm test` (Code0 had only run the incidents file): 15 tests passed.
+- Temporarily changed the route from `put` to `patch` and confirmed the new tests failed, then reverted it.
+**Outcome:** The update endpoint is now covered for success, unknown id and invalid input. I also learned that Zod validation runs before the controller, so a 404 test needs a valid body.

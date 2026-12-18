@@ -141,7 +141,7 @@ Other AI tools: the initial project scaffold was generated with Cursor and the U
 
 1. **Understanding the create-incident flow.** Asked Code0 to trace a new incident from the React form to MongoDB. Verified its claims in the route, controller and ID generator, and in the running app (readable `INC-0011` vs the MongoDB id in the URL).
 2. **Documentation audit.** Asked Code0 to compare this README against the code. It found four mismatches (a non-existent "Close" status, "Auth (stubs)", `PATCH` instead of `PUT`, and the ID format). I confirmed each in the source and fixed them.
-
+3. **Plan, then build tests.** Had Code0 plan and write Jest/Supertest tests for `PUT /api/incidents/:id` (success, 404, validation error). It fixed three of its own first-run failures; I tightened a weak assertion, added a database check and ran the full suite.
 <!-- Add Tasks 3-5 here as you complete them -->
 
 ## Known limitations
