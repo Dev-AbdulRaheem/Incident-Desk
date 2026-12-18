@@ -126,6 +126,64 @@ describe('status changes', () => {
   });
 });
 
+describe('PUT /api/incidents/:id', () => {
+  test('updates the incident successfully', async () => {
+    const created = await createIncident();
+    const id = created.body._id;
+
+    const res = await request(app).put(`/api/incidents/${id}`).send({
+      title: 'New Title',
+      description: 'New Description',
+      service: 'checkout-web',
+      severity: 'critical',
+      assignee: 'Priya'
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.title).toBe('New Title');
+    expect(res.body.description).toBe('New Description');
+    expect(res.body.service).toBe('checkout-web');
+    expect(res.body.severity).toBe('critical');
+    expect(res.body.assignee).toBe('Priya');
+    expect(res.body.status).toBe('open');
+
+    // The change must be saved, not just echoed back
+    const fetched = await request(app).get(`/api/incidents/${id}`);
+    expect(fetched.body.title).toBe('New Title');
+    expect(fetched.body.assignee).toBe('Priya');
+  });
+
+  test('returns 404 for an unknown id', async () => {
+    const created = await createIncident();
+    const res = await request(app).put(`/api/incidents/507f1f77bcf86cd799439011`).send({
+      title: created.body.title,
+      description: created.body.description,
+      service: created.body.service,
+      severity: created.body.severity,
+      assignee: created.body.assignee
+    });
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Incident not found');
+    expect(res.body.errors).toEqual([]);
+  });
+
+  test('returns 400 for an empty title and leaves incident unchanged', async () => {
+    const created = await createIncident();
+    const id = created.body._id;
+
+    const res = await request(app).put(`/api/incidents/${id}`).send({ title: '' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Validation failed');
+    expect(res.body.errors.some((item) => item.field === 'title')).toBe(true);
+
+    // Incident must remain unchanged
+    const fetched = await request(app).get(`/api/incidents/${id}`);
+    expect(fetched.body.title).toBe('Checkout error on Visa');
+    expect(fetched.body.status).toBe('open');
+  });
+});
+
 describe('GET /api/incidents', () => {
   test('filters by status, severity, service, and search', async () => {
     await createIncident({
