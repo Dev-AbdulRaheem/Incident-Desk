@@ -124,12 +124,20 @@ Errors use one format: `{ "message": "...", "errors": [{ "field": "...", "messag
 
 ## Screenshots
 
-<!-- Replace these with your real screenshot files in docs/screenshots/ -->
-- Dashboard: `docs/screenshots/dashboard.png`
-- Incident list: `docs/screenshots/list.png`
-- Incident detail and timeline: `docs/screenshots/detail.png`
-- Validation error: `docs/screenshots/validation.png`
-- Mobile view: `docs/screenshots/mobile.png`
+### Dashboard
+![Dashboard](.screenshots/dashboard.png)
+
+### Incident list with filters
+![Incident list](.screenshots/list.png)
+
+### Report a new incident
+![Report incident form](.screenshots/incident_report.png)
+
+### Incident details
+![Incident details](.screenshots/incident.png)
+
+### Incident timeline
+![Incident timeline](.screenshots/incident_timeline.png)
 
 ## AI Development Experience
 
